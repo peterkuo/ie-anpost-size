@@ -1,6 +1,6 @@
 {
-  "name": "ie-anpost-size",
-  "short_name": "ie-anpost-size",
+  "name": "An Post Size & Rate Calc",
+  "short_name": "An Post Calc",
   "lang": "en",
   "start_url": "./",
   "scope": "./",

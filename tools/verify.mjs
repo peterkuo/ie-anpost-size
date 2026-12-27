@@ -9,6 +9,7 @@ import { isAllowedPreviewFile } from './preview.mjs';
 import { validateDirectoryNames } from './directory-names.mjs';
 
 const { messages, detectLanguage } = createRequire(import.meta.url)('../locales.js');
+const calc = createRequire(import.meta.url)('../calc.js');
 const read = file => readFileSync(file,'utf8').replaceAll('\r\n','\n');
 
 test('manual update instructions require a visible update control', () => {
@@ -19,17 +20,83 @@ test('manual update instructions require a visible update control', () => {
   assert.doesNotMatch(read('offline.html'), /data-text="(?:updates|browserUpdates|downloadHelp)"/);
 });
 
-test('18 languages, complete labels and primary language fallback', () => {
-  assert.equal(Object.keys(messages).length,18);
+test('(A)-class IE-only en language, complete labels and English fallback', () => {
+  assert.deepEqual(Object.keys(messages), ['en']);
   for (const [lang, t] of Object.entries(messages)) {
-    assert.equal(detectLanguage([lang]),lang);
-    for (const field of Object.keys(messages.en)) assert.ok(t[field]?.trim(),lang+' '+field);
-    for (const [,field] of read('index.html').matchAll(/data-text="([^"]+)"/g)) assert.ok(t[field],field);
+    assert.equal(detectLanguage([lang]), lang);
+    for (const field of Object.keys(messages.en)) assert.ok(t[field]?.trim(), lang + ' ' + field);
+    for (const [, field] of read('index.html').matchAll(/data-text="([^"]+)"/g)) assert.ok(t[field], field);
   }
-  assert.equal(detectLanguage(['pl-PL','pt-BR']),'en');
-  assert.equal(detectLanguage(['zh-Hant-CN']),'zh-TW');
-  assert.equal(detectLanguage(['zh-Hans-HK']),'zh-CN');
-  assert.equal(detectLanguage([], 'fr-CA'),'fr');
+  assert.equal(detectLanguage(['en-IE', 'ga-IE']), 'en');
+  assert.equal(detectLanguage(['pl-PL', 'pt-BR']), 'en');
+  assert.equal(detectLanguage(['zh-Hant-TW']), 'en');
+  assert.equal(detectLanguage([], 'fr-CA'), 'en');
+});
+
+test('An Post LAW_META, reviewDue Date.UTC check, and integer tariff boundaries', () => {
+  assert.equal(calc.LAW_META.region, 'IE');
+  assert.equal(calc.LAW_META.taxYear, '2026');
+  assert.equal(calc.LAW_META.effectiveFrom, '2026-02-03');
+  assert.match(calc.LAW_META.reviewDue, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(calc.LAW_META.authority && calc.LAW_META.officialUrl.startsWith('https://'));
+
+  assert.equal(calc.isReviewDue(new Date(Date.UTC(2026, 6, 1))), false);
+  assert.equal(calc.isReviewDue(new Date(Date.UTC(2027, 1, 1))), true);
+
+  // Letter boundary: 23.5 x 16.2 x 0.5 cm, 100 g -> €1.85 (185 cents)
+  const letterExact = calc.evaluateItem({ shape: 'box', dimsCm: [0.5, 23.5, 16.2], weightG: 100 });
+  assert.equal(letterExact.tierId, 'letter');
+  assert.equal(letterExact.primaryCents, 185);
+  assert.deepEqual(letterExact.sortedMm, [235, 162, 5]);
+
+  // 0.6 cm (6 mm) bumps Letter -> Large Envelope €3.50 (350 cents)
+  const bumpThick = calc.evaluateItem({ shape: 'box', dimsCm: [20, 14, 0.6], weightG: 80 });
+  assert.equal(bumpThick.tierId, 'large');
+  assert.equal(bumpThick.primaryCents, 350);
+
+  // 101 g Letter-sized item bumps to Large Envelope €3.50 (up to 500 g)
+  const bumpWeight = calc.evaluateItem({ shape: 'box', dimsCm: [20, 14, 0.4], weightG: 101 });
+  assert.equal(bumpWeight.tierId, 'large');
+  assert.equal(bumpWeight.primaryCents, 350);
+
+  // Packet weight steps: 100g (€4.40), 250g (€5.50), 500g (€7.00), 2000g (€9.00)
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [20, 15, 5], weightG: 100 }).primaryCents, 440);
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [20, 15, 5], weightG: 250 }).primaryCents, 550);
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [20, 15, 5], weightG: 500 }).primaryCents, 700);
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [20, 15, 5], weightG: 2000 }).primaryCents, 900);
+
+  // Tube packet: L + 2*D < 104 cm & L <= 90 cm
+  const tubePacket = calc.evaluateItem({ shape: 'tube', dimsCm: [65, 8], weightG: 320 });
+  assert.equal(tubePacket.tierId, 'packet');
+  assert.equal(tubePacket.primaryCents, 700);
+
+  // Tube exceeding L + 2*D >= 104 cm bumps to Parcel €9.00
+  const tubeParcel = calc.evaluateItem({ shape: 'tube', dimsCm: [88, 8], weightG: 320 });
+  assert.equal(tubeParcel.tierId, 'parcel');
+  assert.equal(tubeParcel.primaryCents, 900);
+
+  // Parcel weight tiers: 2kg (€9.00), 5kg (€11.00), 15kg (€13.00), 20kg (€16.00)
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [40, 30, 25], weightG: 1800, useVolumetric: false }).primaryCents, 900);
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [40, 30, 25], weightG: 3500, useVolumetric: false }).primaryCents, 1100);
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [40, 30, 25], weightG: 12000, useVolumetric: false }).primaryCents, 1300);
+  assert.equal(calc.evaluateItem({ shape: 'box', dimsCm: [40, 30, 25], weightG: 18000 }).primaryCents, 1600);
+
+  // Volumetric weight: 60x40x30 cm = 72000 / 6000 = 12 kg -> €13.00 even if physical weight is 1 kg
+  const volParcel = calc.evaluateItem({ shape: 'box', dimsCm: [60, 40, 30], weightG: 1000, useVolumetric: true });
+  assert.equal(volParcel.tierId, 'parcel');
+  assert.equal(volParcel.volumetricApplied, true);
+  assert.equal(volParcel.billableWeightG, 12000);
+  assert.equal(volParcel.primaryCents, 1300);
+
+  // Oversize (> 20 kg or > 150 cm or L + Girth > 300 cm)
+  const over = calc.evaluateItem({ shape: 'box', dimsCm: [160, 20, 20], weightG: 3000 });
+  assert.equal(over.tierId, 'oversize');
+  assert.equal(over.primaryCents, null);
+
+  // Empty / zero dimensions guard
+  const empty = calc.evaluateItem({ shape: 'box', dimsCm: [0, 0, 0], weightG: 0 });
+  assert.equal(empty.tierId, 'empty');
+  assert.equal(empty.primaryCents, null);
 });
 
 test('one portable file with same version and full license', () => {
@@ -107,9 +174,7 @@ test('Help distinguishes browser and installed updates from fixed offline files'
     assert.ok(t.updates.includes(t.checkUpdate) && t.downloadHelp.includes('HTML'));
     assert.ok(t.updates && t.browserUpdates && t.updates !== t.browserUpdates && t.fixedVersion.includes('HTML'));
   }
-  assert.equal(messages['zh-TW'].checkUpdate,'檢查更新並安裝');
   assert.match(page, /<dialog\b(?:(?!<\/dialog>)[\s\S])*id="update"/);
-  assert.match(messages['zh-TW'].fixedVersion, /即使連網也不會自動更新/);
 });
 
 test('a download keeps the blank HTML for the displayed release', async () => {
@@ -180,7 +245,7 @@ test('only a click checks for updates and work in progress prevents a reload', a
       port.postMessage(10);
     }};
     const navigator = {standalone:true,serviceWorker:{controller:active,register:async () => ({}), ready:Promise.resolve({active})}};
-    runInNewContext(read('site.js'), {document, navigator, messages, RELEASE:'v009', count:busy ? 1 : 0,
+    runInNewContext(read('site.js'), {document, navigator, messages, RELEASE:'v009', isCalculatorDirty:() => busy,
       matchLanguage:() => null, URLSearchParams, MessageChannel, setTimeout, clearTimeout,
       location:{protocol:'https:', search:'', reload:() => reloads++}});
     assert.equal(hint.dataset.text,'updates');
@@ -202,11 +267,12 @@ test('reserve extra space below the top inset', () => {
 
 test('localized public directory names', t => {
   const names = JSON.parse(read('tools/directory-names.json'));
-  assert.deepEqual(Object.keys(names).sort(), Object.keys(messages).sort());
+  assert.deepEqual(Object.keys(names).sort(),
+    'en zh-TW zh-CN ja ko es pt fr de it ru tr ar hi bn id vi th'.split(' ').sort());
   if (Object.values(names).every(name => name === '')) {
     return t.skip('Starter only. Fill all 18 names in tools/directory-names.json before publishing.');
   }
-  validateDirectoryNames(names);
+  validateDirectoryNames(names, 'ie-anpost-size');
 });
 
 test('browser launches advance independently from installed windows, including offline retries',async()=>{

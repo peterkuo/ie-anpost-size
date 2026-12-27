@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-region="IE">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="author" content="TaiOne">
   <meta name="theme-color" content="#f5f3ec">
-  <meta name="description" content="ie-anpost-size — a simple offline counter for phones, tablets and desktops.">
+  <meta name="description" content="Check Ireland An Post domestic Letter (5 mm), Large Envelope (25 mm), Packet, and Parcel weight and size limits with 2026 tariffs offline.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="ie-anpost-size">
-  <meta property="og:description" content="ie-anpost-size — a simple offline counter for phones, tablets and desktops.">
-  <title>ie-anpost-size</title>
+  <meta property="og:title" content="An Post Size &amp; Rate Calc">
+  <meta property="og:description" content="Offline Ireland An Post domestic size slot checker (Letter / Large Envelope / Packet / Parcel) and 2026 tariff guide.">
+  <title>An Post Size &amp; Rate Calc</title>
   <!-- web:head -->
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/app-192.png">
@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="./style.css">
   <script defer src="./version.js"></script>
   <script defer src="./locales.js"></script>
+  <script defer src="./calc.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./site.js"></script>
   <script defer src="./download.js"></script>
@@ -25,28 +26,221 @@
 </head>
 <body>
   <main>
-    <header>
-      <strong dir="ltr">ie-anpost-size</strong>
-      <small id="version" dir="ltr"></small>
-      <button id="help" aria-label="Help" aria-haspopup="dialog">?</button>
+    <header class="topbar">
+      <div class="brand">
+        <div class="title-row">
+          <strong id="appTitle" data-text="appTitle">An Post Size &amp; Rate Calc</strong>
+          <span class="region-badge" dir="ltr" title="Republic of Ireland &amp; Northern Ireland domestic tariffs">IE · 2026</span>
+        </div>
+        <span class="ver-wrap" dir="ltr">
+          <small id="version"></small>
+          <small class="beta-tag">· Beta</small>
+          <small class="byline">by TaiOne</small>
+        </span>
+      </div>
+      <button id="help" type="button" aria-label="Help &amp; An Post Tariff Guide" aria-haspopup="dialog">?</button>
     </header>
-    <output id="value" dir="ltr">0</output>
-    <section dir="ltr">
-      <button id="subtract" aria-label="−1">−</button>
-      <button id="add" aria-label="+1">+</button>
-    </section>
-    <button id="reset" data-text="clear">Clear</button>
+
+    <div id="lawReviewBanner" class="review-banner" role="status" hidden>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><circle cx="12" cy="16.5" r="0.8" fill="currentColor" stroke="none"/></svg>
+      <span id="lawReviewText"></span>
+    </div>
+
+    <div id="mobileSummary" class="mobile-summary" aria-live="polite">
+      <div class="ms-main">
+        <span id="mobileTierLabel" class="ms-label">Matched Format</span>
+        <strong id="mobileTierName">Large Envelope</strong>
+      </div>
+      <div class="ms-meta num" dir="ltr">
+        <strong id="mobileRate" class="ms-rate">€3.50</strong>
+        <span id="mobileWeight">220 g</span>
+      </div>
+    </div>
+
+    <nav class="mobile-tabs" role="tablist" aria-label="Calculator sections">
+      <button id="tabInputs" type="button" role="tab" aria-selected="true" aria-controls="panelInputs" data-text="tabInputs">Size &amp; Weight</button>
+      <button id="tabResults" type="button" role="tab" aria-selected="false" aria-controls="panelResults" data-text="tabResults">Format &amp; Rates</button>
+    </nav>
+
+    <div class="workspace">
+      <section id="panelInputs" class="left-col is-active" aria-labelledby="tabInputs">
+        <div class="card">
+          <div class="card-head">
+            <h1 class="card-title" data-text="inputsTitle">Dimensions &amp; Weight</h1>
+            <div class="mini-actions">
+              <button id="sampleBtn" type="button" class="btn-chip" data-text="loadSample">Sample (A4)</button>
+              <button id="clearBtn" type="button" class="btn-chip" data-text="clear">Clear</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label" data-text="shapeLabel">Item Shape</span>
+            <div class="seg-grid cols-2" role="group" aria-label="Item shape">
+              <button id="shapeBoxBtn" type="button" class="seg-btn" data-shape="box" aria-pressed="true" data-text="shapeBox">Box / Flat</button>
+              <button id="shapeTubeBtn" type="button" class="seg-btn" data-shape="tube" aria-pressed="false" data-text="shapeTube">Poster Tube</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label" data-text="presetsLabel">Quick Irish Presets</span>
+            <div class="preset-row" role="group" aria-label="Common Ireland mail presets">
+              <button type="button" class="preset-btn" data-preset="letter">Letter</button>
+              <button type="button" class="preset-btn" data-preset="large">A4 Env</button>
+              <button type="button" class="preset-btn" data-preset="packet">Box</button>
+              <button type="button" class="preset-btn" data-preset="parcel">Parcel</button>
+              <button type="button" class="preset-btn" data-preset="tube">Tube</button>
+            </div>
+          </div>
+
+          <div class="dims-head">
+            <span class="field-label" id="dimsCaption">Dimensions (cm)</span>
+            <span class="sort-hint" id="sortHint">Auto-sorted L ≥ W ≥ D</span>
+          </div>
+
+          <div id="dimsGrid" class="dims-grid">
+            <div class="field-group">
+              <label for="dimL" class="dim-sublabel" data-text="dimLength">Length</label>
+              <div class="input-box">
+                <input id="dimL" type="number" inputmode="decimal" size="1" min="0" max="300" step="0.1" value="32.4" placeholder="0.0" autocomplete="off" dir="ltr">
+                <span class="unit-suffix" aria-hidden="true">cm</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label id="dimWLabel" for="dimW" class="dim-sublabel" data-text="dimWidth">Width</label>
+              <div class="input-box">
+                <input id="dimW" type="number" inputmode="decimal" size="1" min="0" max="300" step="0.1" value="22.9" placeholder="0.0" autocomplete="off" dir="ltr">
+                <span class="unit-suffix" aria-hidden="true">cm</span>
+              </div>
+            </div>
+            <div id="dimDWrap" class="field-group">
+              <label for="dimD" class="dim-sublabel" data-text="dimDepth">Thickness</label>
+              <div class="input-box">
+                <input id="dimD" type="number" inputmode="decimal" size="1" min="0" max="300" step="0.1" value="1.2" placeholder="0.0" autocomplete="off" dir="ltr">
+                <span class="unit-suffix" aria-hidden="true">cm</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <div class="weight-head">
+              <label for="weightG" class="field-label" data-text="weightLabel">Weight</label>
+              <span id="weightKg" class="weight-kg num" dir="ltr">220 g</span>
+            </div>
+            <div class="input-box">
+              <input id="weightG" type="number" inputmode="numeric" size="1" min="0" max="100000" step="1" value="220" placeholder="0" autocomplete="off" dir="ltr">
+              <span class="unit-suffix" aria-hidden="true">g</span>
+            </div>
+            <div class="weight-chips" role="group" aria-label="Quick weight presets">
+              <button type="button" class="wt-chip" data-weight="100">100 g</button>
+              <button type="button" class="wt-chip" data-weight="250">250 g</button>
+              <button type="button" class="wt-chip" data-weight="500">500 g</button>
+              <button type="button" class="wt-chip" data-weight="2000">2 kg</button>
+              <button type="button" class="wt-chip" data-weight="5000">5 kg</button>
+              <button type="button" class="wt-chip" data-weight="15000">15 kg</button>
+            </div>
+          </div>
+        </div>
+
+        <details id="optionsDrawer" class="card options-card">
+          <summary data-text="optionsSummary">Volumetric &amp; Express Cover Options</summary>
+          <div class="options-body">
+            <label class="check-row">
+              <input id="volumetricToggle" type="checkbox" checked>
+              <span data-text="volumetricToggle">Apply parcel volumetric weight (L × W × D ÷ 6,000)</span>
+            </label>
+            <label class="check-row">
+              <input id="expressCoverToggle" type="checkbox">
+              <span data-text="expressCoverToggle">Add Express Post signature &amp; €350 cover (+€2.00 ROI)</span>
+            </label>
+          </div>
+        </details>
+      </section>
+
+      <section id="panelResults" class="right-col" aria-labelledby="tabResults" aria-live="polite">
+        <div class="print-only-header">
+          <div class="print-title">An Post (Ireland) · Domestic Size &amp; Postage Check</div>
+          <div id="printMetaLine" class="print-meta"></div>
+        </div>
+
+        <div class="card hero-card">
+          <div class="hero-top">
+            <div class="tier-block">
+              <span class="field-label">Matched An Post Category</span>
+              <div class="tier-heading">
+                <svg id="tierIcon" class="tier-icon" viewBox="0 0 36 28" aria-hidden="true">
+                  <rect x="3" y="4" width="30" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"></rect>
+                  <path d="M4 6l14 10L32 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+                <output id="tierName" class="tier-name">Large Envelope</output>
+              </div>
+            </div>
+            <div class="hero-price-box">
+              <span class="field-label">Standard Post</span>
+              <output id="heroPrice" class="hero-price num" dir="ltr">€3.50</output>
+            </div>
+          </div>
+
+          <p id="tierLimits" class="tier-limits num" dir="ltr">Max 40.0 × 30.0 × 2.5 cm (400 × 300 × 25 mm) · up to 500 g</p>
+
+          <div id="checksGrid" class="checks-grid" aria-label="Dimension and weight fit checks"></div>
+
+          <p id="bottleneckNote" class="bottleneck-note"></p>
+          <p id="minSizeWarn" class="min-size-warn" hidden></p>
+          <p id="savingTip" class="saving-tip" hidden></p>
+        </div>
+
+        <div class="card rates-card">
+          <div class="card-head">
+            <h2 class="card-subtitle" data-text="ratesHeading">Domestic Rates (ROI &amp; NI)</h2>
+            <span id="sortedDimsBadge" class="dims-pill num" dir="ltr">32.4 × 22.9 × 1.2 cm</span>
+          </div>
+
+          <ul id="ratesList" class="rates-list"></ul>
+        </div>
+
+        <div class="action-bar">
+          <button id="copySummaryBtn" type="button" class="btn-primary">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span data-text="copySummary">Copy summary</span>
+          </button>
+          <button id="printBtn" type="button" class="btn-secondary">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="6" y="14" width="12" height="7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/></svg>
+            <span data-text="printA4">Print / A4</span>
+          </button>
+          <button id="csvBtn" type="button" class="btn-secondary">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+            <span data-text="exportCsv">CSV</span>
+          </button>
+          <button id="resetBtn" type="button" class="btn-ghost" data-text="reset">Reset</button>
+        </div>
+
+        <p id="disclaimerShort" class="disclaimer" data-text="disclaimerShort"></p>
+      </section>
+    </div>
   </main>
+
   <dialog aria-labelledby="guide">
     <form method="dialog">
-      <h2 id="guide" data-text="help">Help</h2>
+      <h2 id="guide" data-text="help">Help &amp; An Post Tariff Guide</h2>
       <button id="close" aria-label="Close">×</button>
     </form>
-    <div class="lang-row">
+    <button id="share" type="button" data-role="share" data-text="share">Share</button>
+    <div class="lang-row" hidden>
       <label for="language" data-text="language">Language</label>
       <select id="language" aria-label="Language"></select>
     </div>
-    <button id="share" type="button" data-text="share">Share</button>
+
+    <section class="help-section">
+      <h3 data-text="rulesHeading">An Post Domestic Rules (ROI &amp; NI)</h3>
+      <p data-text="rulesBody1"></p>
+      <p data-text="rulesBody2"></p>
+    </section>
+
+    <section class="help-section">
+      <h3 data-text="disclaimerHeading">Disclaimer &amp; Applicable Region</h3>
+      <p data-text="disclaimerBody"></p>
+    </section>
+
     <!-- web:install -->
     <button id="update" type="button" data-text="checkUpdate" hidden>Check for updates and install</button>
     <p data-text="browserUpdates"></p>
@@ -68,6 +262,7 @@
     <h3>Android</h3>
     <p data-text="installAndroid"></p>
     <!-- /web:install -->
+
     <footer>
       <p data-text="author"></p>
       <div class="footer-links">
@@ -77,6 +272,10 @@
       </div>
     </footer>
   </dialog>
-  <div id="toast" popover="manual" role="status" aria-live="polite"></div>
+
+  <div id="toast" popover="manual" role="status" aria-live="polite">
+    <span id="toastText"></span>
+    <button id="undoBtn" type="button" hidden data-text="undo">Undo</button>
+  </div>
 </body>
 </html>
