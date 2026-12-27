@@ -46,3 +46,11 @@
 
 - 瀏覽器分頁與已安裝版本快取隔離；已安裝版於「？」→「Check for updates and install」手動更新，且有未重設輸入時（`isCalculatorDirty()`）不強制重載。
 - 歷史版本選單（`versions.js` / `history/index.json`）首發為空陣列，後續由 `publish.mjs` 自動補入。
+
+## GitHub 發布紀錄（GH 發布員）
+- **發布時間**：2026-12-27T14:40:36.461Z
+- **GitHub 儲存庫**：https://github.com/peterkuo/ie-anpost-size（Public，分支 `main`）
+- **Pages 來源**：`main` 根目錄（`/`）
+- **正式網址**：https://peterkuo.github.io/ie-anpost-size/
+- **發布版號**：v001
+- **公關佇列**：已透過 `publish-app.mjs ie-anpost-size --sync --queue` 投遞至 `webApps` 待合批收錄。
