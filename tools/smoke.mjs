@@ -55,14 +55,50 @@ async function attachListenerTracker(page) {
 }
 
 async function checkVisibilityAndReachability(page, failures, vpName) {
-  const issues = await page.evaluate(isMobile => {
+  // A closed disclosure can still give its descendants layout rectangles.
+  // Test visible controls first, then reach each panel through its own summary.
+  async function inspect(scope) {
+    const panels = await scope.locator('details').all();
+    for (const panel of panels) {
+      if (await panel.evaluate(el => el.open)) continue;
+      const summary = panel.locator(':scope > summary').first();
+      if (!await summary.isVisible()) continue;
+      if (!await panel.locator('button, select, input:not([type="hidden"]), a[href]').count()) continue;
+      await summary.click({ timeout: 4000 });
+      if (!await panel.evaluate(el => el.open)) {
+        failures.push('[' + vpName + '] disclosure did not open');
+        continue;
+      }
+      try {
+        await checkExposedControls(page, failures, vpName, panel);
+        await inspect(panel);
+      } finally {
+        if (await panel.evaluate(el => el.open)) await summary.click({ timeout: 4000 });
+      }
+    }
+  }
+  await checkExposedControls(page, failures, vpName, page.locator('html'));
+  await inspect(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+async function checkExposedControls(page, failures, vpName, scope) {
+  const issues = await scope.evaluate((root, isMobile) => {
     const out = [];
-    const controls = [...document.querySelectorAll('button, select, input:not([type="hidden"]), a[href]')];
+    const controls = [...root.querySelectorAll('button, select, input:not([type="hidden"]), a[href]')];
     for (const el of controls) {
       if (el.disabled || el.hasAttribute('data-smoke-skip')) continue;
       const style = getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
       if (el.closest('dialog:not([open])')) continue;
+      let concealed = false;
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (parent.matches('details:not([open])') && !parent.querySelector(':scope > summary')?.contains(el)) {
+          concealed = true;
+          break;
+        }
+      }
+      if (concealed) continue;
       const initialRect = el.getBoundingClientRect();
       if (initialRect.width === 0 && initialRect.height === 0) continue;
 
